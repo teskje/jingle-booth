@@ -67,8 +67,7 @@ const Seating = (() => {
     [22, 24, 1, true],
     [24, 26, 0, true],
   ]
-  // Each take has a fixed seating order. Cut to the left and right halves
-  // of a large section, keeping the nearer singers in front in each shot.
+  // Prefer different halves of a large voice section on its two entrances.
   function section(seats, role, second) {
     const indices = seats
       .filter((seat) => seat.index % 4 === role)
@@ -104,28 +103,32 @@ const Seating = (() => {
     return { zoom: 1 + 0.05 * (approach - release), offset: 0, vertical: 0 }
   }
 
-  // Look for a group of the current voice part in the actual seating.
-  // Score boundaries in face-relative units. Prefer margins between
-  // faces, enough room for the books, and singers we haven't featured yet.
+  // Keep the best framing of each distinct group, with room for the action.
   const bookRoom = 302
-  function compose(seats, targets, required, seen, kind = 'section') {
+  function compose(seats, required, kind = 'section') {
     const rows = seats.at(-1).row + 1
     const scale = seats.at(-1).scale
-    const wanted = new Set(targets)
-    const role = targets[0] % 4
     const stars = seats.filter((s) => required.includes(s.index))
     const close = kind === 'toss' || kind === 'lean'
     const center = stars.length ? stars.reduce((sum, s) => sum + s.x, 0) / stars.length : 640
     const headroom = kind === 'toss' ? 407 : 255
     const below = kind === 'book' ? bookRoom : 140
-    let best = -Infinity,
-      result
-    const heights = kind === 'lean' ? [680, 775, 865] : close ? [910, 965, 1040] : [885, 965, 1050, 1220]
+    const groups = new Map()
+    const heights =
+      kind === 'lean' ? [680, 775, 865] : close ? [910, 965, 1040] : [885, 965, 1050, 1220]
+    // A single row gives smaller ensembles more distinct groups to cut to.
+    // In a crowd, include wider shots so a whole section can fit in a phrase.
+    if (!close && seats.length < 40) heights.push(570, 615, 750)
+    if (!close && seats.length >= 16) heights.push(1120, 1350)
+    if (!close && seats.length >= 64) heights.push(720 / (1.7 * scale), 720 / (2 * scale))
     for (const height of heights) {
       const zoom = Math.min(5.6, 720 / (height * scale))
       if (zoom < 1.06) continue
       const w = 640 / zoom,
         h = 360 / zoom
+      // Sample both edges symmetrically, including the outermost singers.
+      const steps = Math.ceil((1280 - 2 * w) / (32 * scale))
+      const sampled = new Set()
       // The lower edge can't go below the bottom of the stage.
       for (let row = 0; row < rows; row++) {
         const topRow = seats.filter((s) => s.row === row)
@@ -134,39 +137,43 @@ const Seating = (() => {
           const y = Math.min(720 - h, midY - top * scale + h)
           if (stars.some((s) => s.y - y + below * s.scale > h || y - s.y + headroom * s.scale > h))
             continue
-          for (let x = w; x <= 1280 - w; x += 32 * scale) {
+          if (sampled.has(y)) continue
+          sampled.add(y)
+          for (let j = 0; j <= steps; j++) {
+            const x = w + ((1280 - 2 * w) * j) / steps
             if (stars.some((s) => Math.abs(s.x - x) + 182 * s.scale > w)) continue
             let score = close ? zoom * scale * 8 - (Math.abs(center - x) / w) * 14 : 0
-            let visible = 0,
-              singing = 0
+            const faces = []
             for (const s of seats) {
               const dx = (w - Math.abs(s.x - x)) / s.scale
               const dy = (h - Math.abs(s.y - y)) / s.scale
               const margin = Math.min(dx, dy)
               if (margin < -145) continue
-              if (margin < 130) {
-                score -= 4.5 * (1 - Math.abs(margin) / 145)
+              if (margin < 140) {
+                score -= 9 * (1 - Math.abs(margin) / 145)
                 continue
               }
-              visible++
-              if (s.index % 4 === role) singing++
-              if (wanted.has(s.index)) {
-                score += (seen.has(s.index) ? 1 : 4) * (1 - (0.55 * Math.abs(s.x - x)) / w)
-              }
-              if (!seen.has(s.index)) score += 0.38
+              faces.push(s.index)
               if ((s.y - y + h) / s.scale < 240) score -= 0.35
             }
-            if (visible < 2 || (!close && !singing)) continue
-            score += 2 * zoom * scale - 0.28 * visible
-            if (score > best) {
-              best = score
-              result = { x, y, zoom }
-            }
+            if (faces.length < 2) continue
+            if (!close && faces.length < 3) score -= 6
+            score += 2 * zoom * scale - 0.28 * faces.length
+            const key = faces.join(',')
+            if (!groups.has(key) || score > groups.get(key).score)
+              groups.set(key, { x, y, zoom, faces, score })
           }
         }
       }
     }
-    return result ?? { x: 640, y: 360, zoom: 1 }
+    return [...groups.values()]
+  }
+
+  const wide = { x: 640, y: 360, zoom: 1, faces: [] }
+
+  function actionShot(seats, required, kind) {
+    const groups = compose(seats, required, kind)
+    return groups.sort((a, b) => b.score - a.score)[0] ?? wide
   }
 
   function move(view, amount = 1) {
@@ -248,6 +255,70 @@ const Seating = (() => {
     return { seats, at }
   }
 
+  // Penalize a cut to almost the same group, especially on adjacent phrases.
+  function repetition(group, other, adjacent) {
+    let shared = 0
+    for (const i of group.faces) if (other.has(i)) shared++
+    if (!shared) return 0
+    const overlap = shared / (group.faces.length + other.size - shared)
+    return (adjacent ? 24 * overlap ** 2 : 0) + 16 * overlap ** 8
+  }
+
+  // Start with shots that have the fewest choices. Then revisit the early
+  // decisions with the rest of the performance in place.
+  function balance(shots, count, lean, toss) {
+    const seconds = new Float64Array(count)
+    const views = []
+    function credit(view, duration) {
+      for (const i of view.faces) seconds[i] += duration
+    }
+    // Reserve the comedy shots. Count half of each pullback as a close-up.
+    credit(lean, Music.timeAt(35) - Music.timeAt(31.7))
+    if (toss) credit(toss, Music.timeAt(27.7 + 1.5 / 2) - Music.timeAt(26))
+
+    // About 28 seconds of close-ups averaging eight faces. Aim for smaller
+    // groups in a short row and wider shots for very large casts.
+    const goal = Math.min(16, Math.max(6.5, (28 * 8) / count))
+    const order = shots
+      .map((_, i) => i)
+      .sort((a, b) => shots[a].options.length - shots[b].options.length)
+    const groups = []
+    if (toss) groups[shots.length] = new Set(toss.faces)
+    groups[shots.length + 1] = new Set(lean.faces)
+    for (let pass = 0; pass < 5; pass++) {
+      let changed = false
+      for (const j of order) {
+        const { options, duration } = shots[j]
+        const previous = views[j]
+        if (previous) credit(previous, -duration)
+        let best = -Infinity,
+          pick = wide
+        for (const option of options) {
+          let score = option.score
+          for (const i of option.faces) {
+            // Strongly favor a first appearance, then reduce squared error in seconds.
+            if (seconds[i] < 0.01) score += 60
+            score += 3.5 * duration * (1 - (seconds[i] + duration / 2) / goal)
+          }
+          // Overlap can only lower this score. Skip it for groups already behind.
+          for (let k = 0; k < groups.length && score > best; k++) {
+            if (k !== j && groups[k]) score -= repetition(option, groups[k], Math.abs(k - j) === 1)
+          }
+          if (score > best) {
+            best = score
+            pick = option
+          }
+        }
+        if (previous !== pick) changed = true
+        views[j] = pick
+        groups[j] = new Set(pick.faces)
+        credit(pick, duration)
+      }
+      if (!changed) break
+    }
+    return views.map(({ x, y, zoom }, j) => ({ from: shots[j].from, to: shots[j].to, x, y, zoom }))
+  }
+
   // Plan once per take. A shot only moves the camera. Every singer keeps
   // the same neighbors, shadows and seat, including during a pullback.
   function camera(plan, seats) {
@@ -255,9 +326,15 @@ const Seating = (() => {
     const count = places.length
     if (count === 4) return { seats, at: quartetShot }
     if (count < 8) return smallCamera(seats, plan)
-    const seen = new Set()
-    const views = cues.map(([from, to, role, second]) => {
-      const targets = section(seats, role, second)
+    const pair = places.filter((i) => parts[i].wander || parts[i].recoil)
+    const lean = actionShot(seats, pair, 'lean')
+    const neighbors = places.filter((i) => i === showoff || parts[i].reaction?.adjacent)
+    const toss = showoff >= 0 ? actionShot(seats, neighbors, 'toss') : null
+    const positions = new Map(seats.map((s) => [s.index, s.x]))
+    // Reuse the same candidate frames for every cue without a mandatory subject.
+    const groups = compose(seats, [])
+    const shots = cues.map(([from, to, role, second]) => {
+      const targets = new Set(section(seats, role, second))
       const required = places.filter((i) => {
         const p = parts[i]
         return (
@@ -266,26 +343,30 @@ const Seating = (() => {
           (from === 16 && i === reader)
         )
       })
-      const view = compose(seats, targets, required, seen, from === 8 ? 'book' : 'section')
-      for (const s of seats)
-        if (
-          Math.abs(s.x - view.x) + 140 * s.scale < 640 / view.zoom &&
-          Math.abs(s.y - view.y) + 140 * s.scale < 360 / view.zoom
-        )
-          seen.add(s.index)
-      return { from, to, ...view }
+      const frames = required.length
+        ? compose(seats, required, from === 8 ? 'book' : 'section')
+        : groups
+      const options = []
+      for (const frame of frames) {
+        if (!frame.faces.some((i) => i % 4 === role)) continue
+        let score = frame.score
+        for (const i of frame.faces) {
+          if (targets.has(i))
+            score += 1 - (0.55 * Math.abs(positions.get(i) - frame.x) * frame.zoom) / 640
+        }
+        options.push({ ...frame, score })
+      }
+      const duration = Music.timeAt(to === 12 ? to + 1.32 / 2 : to) - Music.timeAt(from)
+      return { from, to, options, duration }
     })
-    const pair = places.filter((i) => parts[i].wander || parts[i].recoil)
-    const lean = compose(seats, pair, pair, seen, 'lean')
-    const neighbors = places.filter((i) => i === showoff || parts[i].reaction?.adjacent)
-    const toss = showoff >= 0 ? compose(seats, neighbors, neighbors, seen, 'toss') : null
+    const views = balance(shots, count, lean, toss)
     function at(bar) {
       if (bar >= 12 && bar < 13.32) return move(views[2], 1 - ease((bar - 12) / 1.32))
       if (bar >= 26 && bar < 29.2 && toss) return move(toss, 1 - ease((bar - 27.7) / 1.5))
       // Let the neighbor finish recoiling. Cut wide on the collective breath.
       if (bar >= 31.7 && bar < 35) return move(lean, 1)
       const view = views.find((v) => bar >= v.from && bar < v.to)
-      if (view) return move(view, 1)
+      if (view) return move(view)
       return { zoom: 1, offset: 0, vertical: 0 }
     }
     return { seats, at }
