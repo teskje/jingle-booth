@@ -1,0 +1,17 @@
+.DS_Store
+node_modules/
+.ruff_cache/
+
+# Private portraits and local working files
+/portraits/
+/.choir/
+*.choir.png
+
+# Local configuration and private keys
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx

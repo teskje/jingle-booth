@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Carol of the Bells · Jingle Booth</title>
+    <link rel="icon" href="assets/bell.svg" />
+    <link rel="stylesheet" href="assets/style.css" />
+    <script defer src="src/art.js"></script>
+    <script defer src="assets/choir.mp3.js"></script>
+    <script defer src="src/music.js"></script>
+    <script defer src="src/portrait.js"></script>
+    <script defer src="src/seating.js"></script>
+    <script defer src="src/stage.js"></script>
+    <script defer src="vendor/mp4-muxer.js"></script>
+    <script defer src="src/metadata.js"></script>
+    <script defer src="src/export.js"></script>
+    <script defer src="src/app.js"></script>
+  </head>
+  <body>
+    <svg style="display: none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></symbol>
+      <symbol id="playIcon" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M5 4Q5 1 8 3L21 10.5Q23 12 21 13.5L8 21Q5 23 5 20Z" />
+      </symbol>
+      <symbol id="pauseIcon" viewBox="0 0 24 24"><path stroke-width="5" d="M7 5v14M17 5v14" /></symbol>
+      <symbol id="expand" viewBox="0 0 24 24">
+        <path d="M9 4H4V9M15 4h5v5M9 20H4v-5M15 20h5v-5" />
+      </symbol>
+      <symbol id="shrink" viewBox="0 0 24 24">
+        <path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5" />
+      </symbol>
+      <symbol id="volume" viewBox="0 0 24 24">
+        <path d="M3 9h4l5-5v16l-5-5H3zM15.5 8.5a5 5 0 0 1 0 7M18.5 5a10 10 0 0 1 0 14" />
+      </symbol>
+      <symbol id="mute" viewBox="0 0 24 24">
+        <path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6M16 15l6-6" />
+      </symbol>
+      <symbol id="downloadIcon" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4" />
+      </symbol>
+      <symbol id="music" viewBox="0 0 24 24">
+        <path d="M9 17V6l12-3v11M9 10l12-3" />
+        <ellipse cx="5.7" cy="17.5" rx="3.3" ry="2.6" />
+        <ellipse cx="17.7" cy="14.5" rx="3.3" ry="2.6" />
+      </symbol>
+      <symbol id="lock" viewBox="0 0 24 24">
+        <rect x="5" y="10" width="14" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3M12 15v2" />
+      </symbol>
+      <symbol id="resetIcon" viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10a9 9 0 1 1 1 7" /></symbol>
+      <symbol id="shuffleIcon" viewBox="0 0 24 24">
+        <path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2q3 0 5-4M14 9q2-3 4-3h3m-3-3 3 3-3 3" />
+      </symbol>
+    </svg>
+    <header>
+      <h1><img width="48" height="48" src="assets/bell.svg" alt="" />Carol of the Bells</h1>
+      <span class="privacy"
+        ><svg><use href="#lock" /></svg>Photos stay on your device</span
+      >
+    </header>
+    <main>
+      <div class="studio">
+        <section id="player" aria-label="Choir preview">
+          <canvas
+            id="stage"
+            width="1920"
+            height="1080"
+            aria-label="Singing carolers in a snowy village"
+          ></canvas>
+          <div class="controls">
+            <button id="play" aria-label="Play" disabled>
+              <svg><use href="#playIcon" /></svg>
+            </button>
+            <span id="elapsed">0:00</span>
+            <input
+              id="seek"
+              aria-label="Playback position"
+              type="range"
+              min="0"
+              max="56.38"
+              value="0"
+              step=".01"
+            />
+            <span id="total">0:56</span>
+            <button id="sound" aria-label="Mute preview">
+              <svg><use href="#volume" /></svg>
+            </button>
+            <button id="fullscreen" aria-label="Full screen">
+              <svg><use href="#expand" /></svg>
+            </button>
+          </div>
+          <label class="title-field" for="title"
+            >Opening title
+            <input
+              type="text"
+              id="title"
+              maxlength="48"
+              value="Carol of the Bells"
+              placeholder="No title"
+              disabled
+            />
+          </label>
+        </section>
+        <section class="panel">
+          <div class="heading">
+            <h2>Your choir <small id="singerCount"></small></h2>
+            <button id="reset" disabled>
+              <svg><use href="#resetIcon" /></svg>Reset
+            </button>
+          </div>
+          <button id="addPhotos" disabled>
+            <svg><use href="#plus" /></svg>Upload photos
+          </button>
+          <p id="castHint"></p>
+          <button id="review" hidden></button>
+          <div id="cast"></div>
+          <button id="shuffle" disabled>
+            <svg><use href="#shuffleIcon" /></svg>Shuffle everything
+          </button>
+          <label class="backing">
+            <svg viewBox="0 0 24 24">
+              <rect x="2" y="6" width="13" height="12" rx="2" />
+              <path d="M15 10l7-4v12l-7-4Z" /></svg
+            >Dynamic camera
+            <input type="checkbox" role="switch" id="shots" checked disabled />
+          </label>
+          <label class="backing"
+            ><svg><use href="#music" /></svg>Instrumental backing
+            <input id="backing" type="checkbox" role="switch" checked />
+          </label>
+          <button id="download" class="primary" disabled>
+            <svg><use href="#downloadIcon" /></svg>Download video
+          </button>
+        </section>
+      </div>
+      <div class="foot">
+        <span>Jingle Booth</span>
+        <button id="voiceStatus" aria-haspopup="dialog" aria-controls="info" aria-live="polite">
+          Loading choir…
+        </button>
+      </div>
+    </main>
+    <input id="files" type="file" accept="image/*" multiple hidden />
+    <dialog id="editor" aria-labelledby="role">
+      <div class="heading">
+        <h2 id="role"></h2>
+        <button class="close" aria-label="Close">×</button>
+      </div>
+      <p id="processing" role="status" hidden>Finding the face and lips…</p>
+      <div id="adjust">
+        <p id="fitHint" role="status"></p>
+        <canvas
+          width="720"
+          height="720"
+          id="crop"
+          tabindex="0"
+          aria-label="Reposition face with arrow keys or drag"
+        ></canvas>
+        <div class="fitActions">
+          <button id="toggleFit"></button>
+          <button id="testMouth" aria-pressed="false">Test mouth</button>
+        </div>
+        <label>Zoom<input type="range" min="1" max="8" step=".01" value="1" id="zoom" /></label>
+        <label>Mouth line<input type="range" min="1" max="120" step="1" value="56" id="cut" /></label>
+        <div class="actions">
+          <button id="skip" hidden>Skip photo</button>
+          <button id="refit">Reset fit</button>
+          <button id="remove">Remove</button>
+        </div>
+        <button id="apply" class="primary">Use face</button>
+      </div>
+    </dialog>
+    <dialog id="info" aria-labelledby="musicHeading">
+      <div class="heading">
+        <h2 id="musicHeading">About the music</h2>
+        <button class="close" aria-label="Close">×</button>
+      </div>
+      <p>
+        The Transcarpathian Folk Choir sings Mykola Leontovych’s <i>Shchedryk</i> in Ukrainian, directed
+        by Mykhailo Krechko in 1969. We edited and cleaned up the
+        <a
+          id="recordingSource"
+          href="https://commons.wikimedia.org/wiki/File:Щедрик_(Кречко,_1969).ogg"
+          target="_blank"
+          rel="noopener"
+          >original recording</a
+        >
+        and added optional bells, strings and percussion.
+        <a
+          id="recordingLicense"
+          href="https://creativecommons.org/licenses/by/4.0/"
+          target="_blank"
+          rel="noopener"
+          >CC BY 4.0</a
+        >.
+      </p>
+    </dialog>
+    <dialog id="export">
+      <div class="heading">
+        <h2 id="exportTitle">Making your video</h2>
+        <button class="close" aria-label="Close">×</button>
+      </div>
+      <p id="exportText">Mixing audio…</p>
+      <progress aria-label="Video export" max="1" value="0"></progress>
+      <button id="cancel">Cancel</button>
+      <a id="save" class="primary" hidden>Save video</a>
+    </dialog>
+    <div id="notice" role="status" hidden></div>
+  </body>
+</html>
